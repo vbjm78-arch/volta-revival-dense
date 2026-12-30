@@ -15,12 +15,23 @@
 
 namespace ninfer::ops::detail {
 
+#if defined(_MSC_VER) && defined(NINFER_VOLTA_BUILD)
+// Hopper/Blackwell TMA kernels are never launched on Volta (sm_70); avoid MSVC C2719
+// for alignas(128) by-value __global__ parameters.
+struct Nvfp4W4a4TmaDescriptors {
+    CUtensorMap a_codes;
+    CUtensorMap b_codes;
+    CUtensorMap a_scales;
+    CUtensorMap b_scales;
+};
+#else
 struct alignas(128) Nvfp4W4a4TmaDescriptors {
     CUtensorMap a_codes;
     CUtensorMap b_codes;
     CUtensorMap a_scales;
     CUtensorMap b_scales;
 };
+#endif
 
 inline void nvfp4_check_driver(CUresult status, const char* operation) {
     if (status == CUDA_SUCCESS) { return; }
@@ -179,13 +190,22 @@ __device__ __forceinline__ void nvfp4_tma_load_2d(void*, const CUtensorMap*, std
 template <class Geometry, class Schedule, class Epilogue, class OutputPolicy>
 __global__
 __launch_bounds__(Schedule::kThreads, Schedule::kMinBlocksPerSm) void nvfp4_w4a4_tma_kernel(
+#if defined(_MSC_VER) && defined(NINFER_VOLTA_BUILD)
+    const __grid_constant__ Nvfp4W4a4TmaDescriptors* const descriptors, float alpha,
+#else
     const __grid_constant__ Nvfp4W4a4TmaDescriptors descriptors, float alpha,
+#endif
     const __grid_constant__ Epilogue epilogue, const __grid_constant__ OutputPolicy output) {
 #if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 900
     static_assert((Geometry::kInputRows % Schedule::kBlockK) == 0);
     static_assert((Geometry::kOutputRows % Schedule::kBlockN) == 0);
     static_assert(Schedule::kStages >= 2, "the activation-scale buffer needs two slots");
 
+#if defined(_MSC_VER) && defined(NINFER_VOLTA_BUILD)
+    const auto& desc = *descriptors;
+#else
+    const auto& desc = descriptors;
+#endif
     extern __shared__ __align__(128) unsigned char shared_bytes[];
     auto& shared = *reinterpret_cast<Nvfp4W4a4TmaSharedStorage<Schedule>*>(shared_bytes);
     int block_x  = 0;
@@ -231,19 +251,19 @@ __launch_bounds__(Schedule::kThreads, Schedule::kMinBlocksPerSm) void nvfp4_w4a4
                                                           : kTransactionBytes - kScaleBytes);
 
                 auto& tensors = shared.scratch.tensors;
-                nvfp4_tma_load_2d(tensors.a_codes[stage], &descriptors.a_codes,
+                nvfp4_tma_load_2d(tensors.a_codes[stage], &desc.a_codes,
                                   k_tile * Schedule::kCodeRowBytes, token_begin,
                                   &shared.full[stage]);
-                nvfp4_tma_load_2d(tensors.b_codes[stage], &descriptors.b_codes,
+                nvfp4_tma_load_2d(tensors.b_codes[stage], &desc.b_codes,
                                   k_tile * Schedule::kCodeRowBytes, row_begin, &shared.full[stage]);
                 if (load_scales) {
-                    nvfp4_tma_load_2d(tensors.a_scale4[(k_tile / 2) & 1], &descriptors.a_scales,
+                    nvfp4_tma_load_2d(tensors.a_scale4[(k_tile / 2) & 1], &desc.a_scales,
                                       (k_tile / 2) * 16, token_begin, &shared.full[stage]);
                 }
                 const int b_scale_row = ((row_begin / 128) * Geometry::kScaleTilesPerRow +
                                          k_tile * Schedule::kK64PerStage) *
                                         32;
-                nvfp4_tma_load_2d(tensors.b_scales[stage], &descriptors.b_scales, 0, b_scale_row,
+                nvfp4_tma_load_2d(tensors.b_scales[stage], &desc.b_scales, 0, b_scale_row,
                                   &shared.full[stage]);
             }
         }

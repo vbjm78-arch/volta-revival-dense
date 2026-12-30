@@ -1,3 +1,58 @@
+# volta-revival-dense (Windows 10 Port)
+
+> **Windows 10 native port for Tesla V100 (`sm_70`)** based on [`ddominet/volta-revival-dense`](https://github.com/ddominet/volta-revival-dense) **v5.1.4**.
+> Builds natively with **MSVC (Visual Studio 2022) + CUDA 12.8/12.9 + CMake + Ninja** — no WSL or Docker required. All Windows changes are isolated behind `#ifdef _WIN32` / `#ifdef _MSC_VER` so the Linux build remains intact.
+>
+> Full porting details: [docs/windows-port.md](docs/windows-port.md).
+
+## Windows Quick Start
+
+### 1. Prerequisites
+- **Windows 10/11 x64** with a **Tesla V100 32 GB** (`sm_70`)
+- **Visual Studio 2022** (or Build Tools) with C++ x64 workload (`MSVC 14.44+`)
+- **CUDA Toolkit 12.8 or 12.9** *(CUDA 13.x removed `sm_70`)*
+- **Ninja** (e.g. `winget install Ninja-build.Ninja`)
+- **FFmpeg shared dev build** (`libavformat >= 60`, `libavcodec >= 60`, `libavutil >= 58`, `libswscale >= 7`), e.g. from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), extracted into `deps\ffmpeg\` (so `deps\ffmpeg\include\libavcodec\avcodec.h` exists).
+
+`CUTLASS v4.4.2` and static `libcurl` (`curl-8_11_1`, native Windows TLS via Schannel) are fetched automatically by CMake during the build.
+
+### 2. Build
+From the repository root, run:
+```cmd
+build-windows.cmd
+```
+Binaries (`ninfer.exe`, `ninfer-serve.exe`, `ninfer-perplexity.exe`, `ninfer-muse-bench.exe`) and FFmpeg DLLs are placed in `build-v100-win\apps\`.
+
+Optional overrides: `CUDA_PATH`, `FFMPEG_ROOT`, `BUILD_DIR`.
+
+### 3. Download a model (`.ninfer` only — `.gguf` is not supported)
+Place the model in `models\`:
+```cmd
+hf download WaveCut/Muse-Glimmer-1.5-30B-Uncensored-NVFP4-NInfer-all ^
+  Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ninfer ^
+  --local-dir models
+```
+Optional (~20% faster long-prompt prefill for the **Uncensored** model): download the matching `.ridge` map from upstream release `v5.1.0` into `models\`:
+```cmd
+curl -L -o models\Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ridge ^
+  https://github.com/ddominet/volta-revival-dense/releases/download/v5.1.0/Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ridge
+```
+
+### 4. Run
+Double-click or run from `cmd`:
+```cmd
+scripts\windows\start-muse-uncensored-512k-vision.bat
+```
+*(Or `scripts\windows\start-muse-512k-vision.bat` for the base model.)*
+
+This starts the OpenAI/Anthropic-compatible API server on `http://127.0.0.1:8080` with **512K context, `--vision`, INT8 KV cache, DFlash2 (`K=7`), and auto-enabled Ridge Fill** when the `.ridge` file is present.
+- Override GPU or port via `set GPU_INDEX=0` / `set PORT=8080`.
+- There is no built-in web UI (`GET /` returning `404` is expected). Verify with `GET http://127.0.0.1:8080/health`, `/status`, or `/v1/models`, and point any OpenAI-compatible client (OpenCode, Open WebUI, Cherry Studio, etc.) to `http://127.0.0.1:8080/v1` with model `muse-glimmer-1.5-30b`.
+
+---
+
+## Original Upstream README
+
 # volta-revival-dense
 
 **Muse-Glimmer 1.5 30B and Qwen3.8-27B on one Tesla V100.** This C++/CUDA inference server runs **Muse-Glimmer 1.5 30B** with a **1,048,576-token context** and **Qwen3.8-27B** with a **262,144-token context** on a single NVIDIA Tesla V100 32 GB (`sm_70`). It serves text and images through OpenAI- and Anthropic-compatible HTTP APIs and a local CLI.

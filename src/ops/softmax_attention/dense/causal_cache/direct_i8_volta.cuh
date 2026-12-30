@@ -27,6 +27,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace ninfer::ops {
 
@@ -181,7 +182,7 @@ __device__ __forceinline__ void direct_fill_q_rows(const __nv_bfloat16* q, const
 __device__ __forceinline__ void direct_softmax_step(float (&s)[8], float (&o)[8][8], float& m_lo,
                                                     float& m_hi, float& l_lo, float& l_hi,
                                                     bool masked, int key0, int pos_lo, int pos_hi) {
-    constexpr float kNegInf = -INFINITY;
+    constexpr float kNegInf = -std::numeric_limits<float>::infinity();
     constexpr unsigned Full = 0xffffffffu;
     if (masked) {
 #pragma unroll
@@ -287,7 +288,7 @@ __global__ void __launch_bounds__(32) causal_attention_direct_i8_kernel(
     constexpr int D         = kCausalHeadDim;
     constexpr int G         = Geometry::GroupSize;
     constexpr int KVHeads   = Geometry::KVHeads;
-    constexpr float kNegInf = -INFINITY;
+    constexpr float kNegInf = -std::numeric_limits<float>::infinity();
     constexpr unsigned Full = 0xffffffffu;
     static_assert(D == 256 && kKVCacheInt8Group == 64);
 
@@ -508,7 +509,7 @@ __global__ void __launch_bounds__(Warps * 32, kStagedMinBlocks<Warps>) causal_at
     constexpr int D         = kCausalHeadDim;
     constexpr int G         = Geometry::GroupSize;
     constexpr int KVHeads   = Geometry::KVHeads;
-    constexpr float kNegInf = -INFINITY;
+    constexpr float kNegInf = -std::numeric_limits<float>::infinity();
     constexpr unsigned Full = 0xffffffffu;
     static_assert(D == 256 && kKVCacheInt8Group == 64);
 

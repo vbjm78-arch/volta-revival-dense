@@ -72,7 +72,13 @@ void launch_tma(const std::uint8_t* activation_codes, const std::uint8_t* activa
 
     const dim3 grid(Geometry::kOutputRows / Schedule::kBlockN, tokens / Schedule::kBlockM);
     nvfp4_w4a4_tma_kernel<Geometry, Schedule>
-        <<<grid, Schedule::kThreads, kSharedBytes, stream>>>(descriptors, alpha, epilogue, output);
+        <<<grid, Schedule::kThreads, kSharedBytes, stream>>>(
+#if defined(_MSC_VER) && defined(NINFER_VOLTA_BUILD)
+            &descriptors,
+#else
+            descriptors,
+#endif
+            alpha, epilogue, output);
     CUDA_CHECK(cudaGetLastError());
 }
 

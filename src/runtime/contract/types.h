@@ -10,6 +10,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #include <optional>
 #include <span>
 
@@ -244,6 +247,21 @@ struct PrefillWork {
     result.tokens                       = suffix_tokens;
     result.vision_items                 = vision_items;
     result.vision_patches               = vision_patches;
+#ifdef _MSC_VER
+    const auto u64_max = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t lin_hi = 0;
+    const std::uint64_t lin_lo = _umul128(prefix_tokens, suffix_tokens, &lin_hi);
+    // suffix * (suffix + 1) / 2 without overflow
+    const std::uint64_t s_even = (suffix_tokens & 1U) == 0 ? (suffix_tokens >> 1U) : suffix_tokens;
+    const std::uint64_t s_odd  = (suffix_tokens & 1U) == 0 ? (suffix_tokens + 1U) : ((suffix_tokens >> 1U) + 1U);
+    std::uint64_t tri_hi = 0;
+    const std::uint64_t tri_lo = _umul128(s_even, s_odd, &tri_hi);
+    if (lin_hi != 0 || tri_hi != 0 || tri_lo > u64_max - lin_lo) {
+        result.attention_pairs = u64_max;
+    } else {
+        result.attention_pairs = lin_lo + tri_lo;
+    }
+#else
     const unsigned __int128 suffix      = suffix_tokens;
     const unsigned __int128 linear      = static_cast<unsigned __int128>(prefix_tokens) * suffix;
     const unsigned __int128 triangular  = suffix * (suffix + 1U) / 2U;
@@ -253,6 +271,7 @@ struct PrefillWork {
     result.attention_pairs = attention > std::numeric_limits<std::uint64_t>::max()
                                  ? std::numeric_limits<std::uint64_t>::max()
                                  : static_cast<std::uint64_t>(attention);
+#endif
     return result;
 }
 

@@ -17,9 +17,16 @@
 #include <utility>
 
 #include <fcntl.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace ninfer::artifact {
 namespace {
@@ -353,6 +360,111 @@ struct TransparentStringHash {
 
 class MappedFile {
 public:
+#ifdef _WIN32
+    explicit MappedFile(const std::filesystem::path& path) {
+        const HANDLE handle = ::CreateFileW(
+            path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) {
+            throw std::system_error(static_cast<int>(::GetLastError()), std::system_category(),
+                                    "CreateFileW " + path.string());
+        }
+
+        LARGE_INTEGER file_size{};
+        if (!::GetFileSizeEx(handle, &file_size)) {
+            const DWORD error = ::GetLastError();
+            ::CloseHandle(handle);
+            throw std::system_error(static_cast<int>(error), std::system_category(),
+                                    "GetFileSizeEx " + path.string());
+        }
+        if (file_size.QuadPart < 0 ||
+            static_cast<std::uintmax_t>(file_size.QuadPart) >
+                std::numeric_limits<std::size_t>::max()) {
+            ::CloseHandle(handle);
+            throw ArtifactError("artifact size does not fit the process address space");
+        }
+
+        const auto size = static_cast<std::size_t>(file_size.QuadPart);
+        HANDLE mapping_handle = nullptr;
+        void* mapping         = nullptr;
+        if (size != 0) {
+            mapping_handle = ::CreateFileMappingW(handle, nullptr, PAGE_READONLY, 0, 0, nullptr);
+            if (mapping_handle == nullptr) {
+                const DWORD error = ::GetLastError();
+                ::CloseHandle(handle);
+                throw std::system_error(static_cast<int>(error), std::system_category(),
+                                        "CreateFileMappingW " + path.string());
+            }
+            mapping = ::MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, size);
+            if (mapping == nullptr) {
+                const DWORD error = ::GetLastError();
+                ::CloseHandle(mapping_handle);
+                ::CloseHandle(handle);
+                throw std::system_error(static_cast<int>(error), std::system_category(),
+                                        "MapViewOfFile " + path.string());
+            }
+        }
+        file_handle_    = handle;
+        mapping_handle_ = mapping_handle;
+        data_           = static_cast<const std::byte*>(mapping);
+        size_           = size;
+    }
+
+    ~MappedFile() {
+        if (data_ != nullptr) { ::UnmapViewOfFile(const_cast<std::byte*>(data_)); }
+        if (mapping_handle_ != nullptr) { ::CloseHandle(mapping_handle_); }
+        if (file_handle_ != INVALID_HANDLE_VALUE) { ::CloseHandle(file_handle_); }
+    }
+
+    MappedFile(const MappedFile&)            = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+
+    void release_host_cache() noexcept {
+        if (data_ != nullptr && size_ > 0) {
+            ::DiscardVirtualMemory(const_cast<std::byte*>(data_), size_);
+        }
+    }
+
+    const std::byte* data() const noexcept { return data_; }
+
+    std::size_t size() const noexcept { return size_; }
+
+    std::size_t read_direct(std::uint64_t absolute_offset, std::span<std::byte> destination) const {
+        constexpr std::size_t alignment = Reader::direct_io_alignment;
+        if (absolute_offset % alignment != 0 || destination.size() % alignment != 0 ||
+            reinterpret_cast<std::uintptr_t>(destination.data()) % alignment != 0) {
+            throw ArtifactError("direct artifact read is not 4096-byte aligned");
+        }
+        std::size_t total_read = 0;
+        std::uint64_t offset   = absolute_offset;
+        while (total_read < destination.size()) {
+            const std::size_t remaining = destination.size() - total_read;
+            const DWORD chunk = static_cast<DWORD>(
+                std::min<std::size_t>(remaining, static_cast<std::size_t>(1U << 30)));
+            OVERLAPPED overlapped{};
+            overlapped.Offset     = static_cast<DWORD>(offset & 0xFFFFFFFFULL);
+            overlapped.OffsetHigh = static_cast<DWORD>(offset >> 32U);
+            DWORD bytes_read      = 0;
+            if (!::ReadFile(file_handle_, destination.data() + total_read, chunk, &bytes_read,
+                            &overlapped)) {
+                const DWORD error = ::GetLastError();
+                if (error == ERROR_HANDLE_EOF) { break; }
+                throw std::system_error(static_cast<int>(error), std::system_category(),
+                                        "direct artifact read");
+            }
+            if (bytes_read == 0) { break; }
+            total_read += bytes_read;
+            offset += bytes_read;
+        }
+        return total_read;
+    }
+
+private:
+    HANDLE file_handle_    = INVALID_HANDLE_VALUE;
+    HANDLE mapping_handle_ = nullptr;
+    const std::byte* data_ = nullptr;
+    std::size_t size_      = 0;
+#else
     explicit MappedFile(const std::filesystem::path& path) {
         const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECT);
         if (fd < 0) {
@@ -432,6 +544,7 @@ private:
     int fd_                = -1;
     const std::byte* data_ = nullptr;
     std::size_t size_      = 0;
+#endif
 };
 
 } // namespace

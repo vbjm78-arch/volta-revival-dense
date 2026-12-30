@@ -184,8 +184,15 @@ inline int fmm_eval(MuseGlimmerRunner& r, const std::vector<std::int32_t>& corpu
             unsigned long long st[6];
             if (std::getenv("FMM_STATS") != nullptr) { ninfer::ops::muse_glimmer::exact_skip_stats(st); }
             if (const char* dump = std::getenv("FMM_DUMP")) { // attention inputs of the full layers, for offline work
-                setenv("NINFER_MUSE_KV_DUMP", (std::string(dump) + "." + std::to_string(N) + "." + std::to_string(di)).c_str(), 1);
-                setenv("NINFER_MUSE_KV_DUMP_END", std::to_string(N - 1).c_str(), 1);
+                const std::string dump_path = std::string(dump) + "." + std::to_string(N) + "." + std::to_string(di);
+                const std::string dump_end = std::to_string(N - 1);
+#ifdef _WIN32
+                _putenv_s("NINFER_MUSE_KV_DUMP", dump_path.c_str());
+                _putenv_s("NINFER_MUSE_KV_DUMP_END", dump_end.c_str());
+#else
+                setenv("NINFER_MUSE_KV_DUMP", dump_path.c_str(), 1);
+                setenv("NINFER_MUSE_KV_DUMP_END", dump_end.c_str(), 1);
+#endif
             }
             const auto t0 = std::chrono::steady_clock::now();
             r.prefill(prompt, 0);

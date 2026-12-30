@@ -114,7 +114,7 @@ void sliding_window_attention_launch(const Tensor& q, const Tensor& query_k, con
             // One CTA per K/V head serving its 4*Tokens query rows via Volta mma.m8n8k4.
             constexpr int kThreads = sliding_window_volta_gqa_warps<Tokens>() * 32;
             constexpr int kSmem    = sliding_window_volta_gqa_smem_bytes<Tokens>();
-            static const bool configured = [] {
+            static const bool configured = [kSmem] {
                 CUDA_CHECK(cudaFuncSetAttribute(
                     sliding_window_attention_volta_gqa_partial_kernel<Tokens>,
                     cudaFuncAttributeMaxDynamicSharedMemorySize, kSmem));

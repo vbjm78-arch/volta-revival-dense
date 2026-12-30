@@ -7,6 +7,7 @@
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
+#include <limits>
 #include <math_constants.h>
 
 namespace ninfer::ops {
@@ -323,7 +324,7 @@ sliding_window_attention_volta_gqa_partial_kernel(
     constexpr std::int64_t StatElems = static_cast<std::int64_t>(kContextQueryQHeads) * Tokens;
     constexpr float Log2E            = 1.4426950408889634074f;
     constexpr float kLn2             = 0.6931471805599453094f;
-    constexpr float kNegInf          = -INFINITY;
+    constexpr float kNegInf          = -std::numeric_limits<float>::infinity();
 
     extern __shared__ __align__(16) unsigned char gqa_smem_raw[];
     half* q_s   = reinterpret_cast<half*>(gqa_smem_raw);

@@ -22,6 +22,19 @@ endif()
 
 project(ninfer LANGUAGES C CXX CUDA)
 
+if(WIN32 AND MSVC)
+  add_compile_definitions(
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS)
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:C>:/utf-8>
+    $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+    $<$<COMPILE_LANGUAGE:CXX>:/bigobj>
+    $<$<COMPILE_LANGUAGE:CXX>:/permissive->
+    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8,/bigobj,/permissive->)
+endif()
+
 # CUTLASS: Volta (sm_70) has real FP16 tensor cores (mma.sync.m8n8k4) but no bf16/int
 # tensor-core support and no equivalent to the mma.cuh helpers this codebase's Ampere+
 # kernels use. Rather than hand-writing raw Volta mma.sync PTX (a large, error-prone
@@ -100,11 +113,53 @@ if(NINFER_BUILD_APPS OR BUILD_TESTING)
 endif()
 
 find_package(CUDAToolkit REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
-  libavformat>=60 libavcodec>=60 libavutil>=58 libswscale>=7)
-if(NINFER_BUILD_MEDIA_ACQUIRE)
-  pkg_check_modules(LIBCURL REQUIRED IMPORTED_TARGET libcurl>=7.85)
+if(WIN32)
+  if(NOT DEFINED FFMPEG_ROOT)
+    set(FFMPEG_ROOT "${PROJECT_SOURCE_DIR}/../deps/ffmpeg" CACHE PATH "Path to FFmpeg dev root")
+  endif()
+  if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
+    message(FATAL_ERROR "FFMPEG_ROOT does not contain include/libavcodec/avcodec.h: ${FFMPEG_ROOT}")
+  endif()
+  add_library(ninfer_ffmpeg INTERFACE)
+  target_include_directories(ninfer_ffmpeg INTERFACE "${FFMPEG_ROOT}/include")
+  target_link_directories(ninfer_ffmpeg INTERFACE "${FFMPEG_ROOT}/lib")
+  target_link_libraries(ninfer_ffmpeg INTERFACE avformat avcodec avutil swscale)
+  add_library(PkgConfig::FFMPEG ALIAS ninfer_ffmpeg)
+
+  if(NINFER_BUILD_MEDIA_ACQUIRE)
+    include(FetchContent)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+    set(CURL_USE_SCHANNEL ON CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
+    set(CURL_ZLIB OFF CACHE BOOL "" FORCE)
+    set(CURL_BROTLI OFF CACHE BOOL "" FORCE)
+    set(CURL_ZSTD OFF CACHE BOOL "" FORCE)
+    set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
+    set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
+    set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+      curl
+      GIT_REPOSITORY https://github.com/curl/curl.git
+      GIT_TAG curl-8_11_1
+      GIT_SHALLOW TRUE
+      GIT_PROGRESS TRUE)
+    FetchContent_MakeAvailable(curl)
+    add_library(ninfer_libcurl INTERFACE)
+    target_link_libraries(ninfer_libcurl INTERFACE CURL::libcurl ws2_32 crypt32 secur32 bcrypt)
+    add_library(PkgConfig::LIBCURL ALIAS ninfer_libcurl)
+  endif()
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+    libavformat>=60 libavcodec>=60 libavutil>=58 libswscale>=7)
+  if(NINFER_BUILD_MEDIA_ACQUIRE)
+    pkg_check_modules(LIBCURL REQUIRED IMPORTED_TARGET libcurl>=7.85)
+  endif()
 endif()
 find_package(Threads REQUIRED)
 

@@ -39,6 +39,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -149,7 +150,7 @@ __global__ void __launch_bounds__(PfShape<Group>::kThreads, 1) volta_paged_i8_pr
         int logical_pages, float scale_log2, __nv_bfloat16* __restrict__ out) {
     using S                 = PfShape<Group>;
     constexpr int kQHeads   = KVHeads * Group;
-    constexpr float kNegInf = -INFINITY;
+    constexpr float kNegInf = -std::numeric_limits<float>::infinity();
 
     extern __shared__ __align__(16) unsigned char pf_smem[];
     half* q_s   = reinterpret_cast<half*>(pf_smem);
