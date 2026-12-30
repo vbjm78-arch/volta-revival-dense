@@ -34,9 +34,10 @@ hf download WaveCut/Muse-Glimmer-1.5-30B-Uncensored-NVFP4-NInfer-all ^
 ```
 Optional (~20% faster long-prompt prefill for the **Uncensored** model): download the matching `.ridge` map from upstream release `v5.1.0` into `models\`:
 ```cmd
-curl -L -o models\Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ridge ^
+curl.exe -L -o models\Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ridge ^
   https://github.com/ddominet/volta-revival-dense/releases/download/v5.1.0/Muse-Glimmer-1.5-30B-Uncensored-NVFP4-ninferall-v4.ridge
 ```
+*(Use `curl.exe` explicitly — in PowerShell, bare `curl` is an alias for `Invoke-WebRequest`. Note: on Windows 10/11 `curl.exe` is built in, or you can download the file directly in a browser.)*
 
 ### 4. Run
 Double-click or run from `cmd`:
